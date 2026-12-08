@@ -68,16 +68,22 @@ col_logo, col_titulo = st.columns(
     vertical_alignment="center",
 )
 
-with col_logo:
-    st.image(BASE / "static" / "logo_silvaclim.png", width=90)
 
 with col_titulo:
     st.title("SILVACLIM")
-    st.markdown("Consulta de diagnosis fitoclimáticas **CAF y FVN**")
+    st.caption("Consulta de diagnosis fitoclimáticas CAF y FVN")
+    st.caption("Selecciona un punto del mapa para consultar sus datos.")
 
-st.caption("Selecciona un punto del mapa para consultar sus datos.")
+with st.sidebar:
+    col_izq, col_logo, col_der = st.columns([1, 2, 1])
+
+    with col_logo:
+        st.image(BASE / "static" / "logo_silvaclim.png", width=80)
+
+    st.divider()
 
 st.sidebar.subheader("Documentación")
+
 ruta_pdf = BASE / "documentacion" / "documentacion.pdf"
 if ruta_pdf.is_file():
     st.sidebar.download_button(
