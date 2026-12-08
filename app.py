@@ -1,6 +1,5 @@
 """Consulta fitoclimática desde los puntos de la malla."""
 from pathlib import Path
-import json
 from io import BytesIO
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -61,9 +60,20 @@ def seleccionar_punto(puntos, longitud, latitud):
     indice = distancias.idxmin()
     return puntos.loc[indice], float(distancias.loc[indice]) ** 0.5, x, y
 
-
 st.set_page_config(page_title="SILVACLIM", layout="wide")
-st.title("SILVACLIM · Prueba de consulta fitoclimática")
+col_logo, col_titulo = st.columns(
+    [1, 8],
+    vertical_alignment="center",
+)
+
+with col_logo:
+    st.image(BASE / "static" / "logo_silvaclim.png", width=90)
+
+with col_titulo:
+    st.title("SILVACLIM")
+    st.markdown("Consulta de diagnosis fitoclimáticas **CAF y FVN**")
+
+st.caption("Selecciona un punto del mapa para consultar sus datos.")
 
 st.sidebar.subheader("Documentación")
 ruta_pdf = BASE / "documentacion" / "documentacion.pdf"
@@ -97,27 +107,7 @@ st.sidebar.write(f"Puntos distintos: {len(puntos):,}")
 st.sidebar.caption("Sistema de coordenadas supuesto: EPSG:25830.")
 st.sidebar.caption("Selecciona una ubicación a menos de 1.000 metros de un punto de malla.")
 
-resumen_demo = json.loads((BASE / "muestra.json").read_text(encoding="utf-8"))
-st.info(
-    f"Demo con una muestra real de {resumen_demo['puntos']} puntos y "
-    f"{resumen_demo['registros_mensuales']:,} registros mensuales. "
-    "La cobertura está limitada a las zonas de prueba."
-)
-opciones_demo = {"Seleccionar en el mapa": None}
-for zona in resumen_demo["zonas"]:
-    opciones_demo[zona["zona"]] = zona["nombre"]
-zona_demo = st.sidebar.selectbox("Zona de prueba", list(opciones_demo))
-nombre_demo = opciones_demo[zona_demo]
-clic_demo = None
-centro_demo, zoom_demo = [40.1, -3.0], 6
-if nombre_demo is not None:
-    fila_demo = tabla_julian.loc[tabla_julian["Nombre"] == nombre_demo].iloc[0]
-    lon_demo, lat_demo = Transformer.from_crs("EPSG:25830", "EPSG:4326", always_xy=True).transform(
-        float(fila_demo["X"]), float(fila_demo["Y"]),
-    )
-    clic_demo = {"lng": lon_demo, "lat": lat_demo}
-    centro_demo, zoom_demo = [lat_demo, lon_demo], 12
-mapa = folium.Map(location=centro_demo, zoom_start=zoom_demo, tiles=None)
+mapa = folium.Map(location=[40.1, -3.0], zoom_start=6, tiles=None)
 folium.TileLayer(
     tiles=(
         "https://www.ign.es/wmts/mapa-raster"
@@ -128,9 +118,9 @@ folium.TileLayer(
     attr="© Instituto Geográfico Nacional de España", name="Topográfico IGN",
     max_native_zoom=17, max_zoom=19,
 ).add_to(mapa)
-clave_mapa = f"mapa_vista_{version_julian}_{zona_demo}"
+clave_mapa = f"mapa_vista_{version_julian}"
 estado_mapa = st.session_state.get(clave_mapa) or {}
-ultimo_clic = estado_mapa.get("last_clicked") or clic_demo
+ultimo_clic = estado_mapa.get("last_clicked")
 marcadores = folium.FeatureGroup(name="Punto de malla seleccionado")
 if ultimo_clic:
     punto_anterior, distancia_anterior, _, _ = seleccionar_punto(
@@ -147,7 +137,7 @@ if ultimo_clic:
 limites_vista = limites_de_vista(estado_mapa.get("bounds"))
 if limites_vista is None:
     limites_vista = (-16.0, 30.0, 14.0, 50.0)
-zoom_vista = estado_mapa.get("zoom") or zoom_demo
+zoom_vista = estado_mapa.get("zoom") or 6
 puntos_mostrados = dibujar_puntos_rapidos(
     marcadores, puntos, version=f"{ruta_julian}:{version_julian}", color="orange", radio=2,
     limites=limites_vista, zoom=zoom_vista, max_puntos=20000,
@@ -160,7 +150,7 @@ st.caption(
     f"Puntos representados en esta vista: {puntos_mostrados:,}. "
     "Acerca el mapa para ver más detalle. La selección utiliza siempre la malla completa."
 )
-clic = (seleccion.get("last_clicked") if seleccion else None) or clic_demo
+clic = seleccion.get("last_clicked") if seleccion else None
 if not clic:
     st.stop()
 cercano, distancia, x_clic, y_clic = seleccionar_punto(puntos, clic["lng"], clic["lat"])
