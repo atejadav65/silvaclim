@@ -62,19 +62,26 @@ def seleccionar_punto(puntos, longitud, latitud):
     indice = distancias.idxmin()
     return puntos.loc[indice], float(distancias.loc[indice]) ** 0.5, x, y
 
+
 st.set_page_config(page_title="SILVACLIM", layout="wide")
-col_logo, col_titulo = st.columns(
-    [1, 8],
-    vertical_alignment="center",
+
+st.markdown(
+    """
+    <style>
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 1.5rem;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
-
-with col_titulo:
-    st.title("SILVACLIM")
-    st.caption("Consulta de diagnosis fitoclimáticas CAF y FVN")
-    st.caption("Selecciona un punto del mapa para consultar sus datos.")
+st.title("SILVACLIM")
+st.caption("Consulta de diagnosis fitoclimáticas CAF y FVN")
+st.caption("Selecciona un punto del mapa para consultar sus datos.")
 
 with st.sidebar:
+    st.title("SILVACLIM Consulta Diagnosis fitoclimáticas")
     col_izq, col_logo, col_der = st.columns([1, 2, 1])
 
     with col_logo:
