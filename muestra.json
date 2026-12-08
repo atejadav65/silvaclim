@@ -1,0 +1,36 @@
+{
+  "puntos": 384,
+  "registros_mensuales": 21504,
+  "zonas": [
+    {
+      "zona": "Baleares",
+      "nombre": "1226732"
+    },
+    {
+      "zona": "La Rioja",
+      "nombre": "346950"
+    },
+    {
+      "zona": "Centro peninsular",
+      "nombre": "1070764"
+    },
+    {
+      "zona": "Asturias",
+      "nombre": "45953"
+    },
+    {
+      "zona": "Galicia",
+      "nombre": "173716"
+    },
+    {
+      "zona": "Andalucía",
+      "nombre": "1848166"
+    }
+  ],
+  "diagnosis": {
+    "diagnosis_caf.CSV": 30,
+    "diagnosis_fvn.CSV": 30,
+    "incertidumbre_caf.csv": 0,
+    "incertidumbres_fvn.CSV": 0
+  }
+}
