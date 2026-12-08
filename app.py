@@ -7,6 +7,8 @@ import folium
 import numpy as np
 import pandas as pd
 import streamlit as st
+from html import escape
+
 from pyproj import Transformer
 from streamlit_folium import st_folium
 
@@ -122,19 +124,39 @@ clave_mapa = f"mapa_vista_{version_julian}"
 estado_mapa = st.session_state.get(clave_mapa) or {}
 ultimo_clic = estado_mapa.get("last_clicked")
 marcadores = folium.FeatureGroup(name="Punto de malla seleccionado")
+
 if ultimo_clic:
-    punto_anterior, distancia_anterior, _, _ = seleccionar_punto(
+    punto_anterior, distancia_anterior, x_mapa, y_mapa = seleccionar_punto(
         puntos, ultimo_clic["lng"], ultimo_clic["lat"]
     )
+
     if distancia_anterior < RADIO_SELECCION:
-        convertir = Transformer.from_crs("EPSG:25830", "EPSG:4326", always_xy=True)
-        longitud, latitud = convertir.transform(punto_anterior["X"], punto_anterior["Y"])
+        # Recuperar la fila completa de la malla.
+        fila_punto = tabla_julian.loc[
+            (tabla_julian["X"] == punto_anterior["X"])
+            & (tabla_julian["Y"] == punto_anterior["Y"])
+        ].iloc[0]
+
+        provincia = escape(str(fila_punto["Provincia"]))
+        localidad = escape(str(fila_punto["Municipio"]))
+
         folium.Marker(
-            [latitud, longitud],
-            popup=f"Punto de malla · X: {punto_anterior['X']:.0f} · Y: {punto_anterior['Y']:.0f}",
-            tooltip="Punto de malla seleccionado",
+            location=[ultimo_clic["lat"], ultimo_clic["lng"]],
+            popup=folium.Popup(
+                f"<b>Coordenadas EPSG:25830</b><br>"
+                f"X: {x_mapa:.2f} m<br>"
+                f"Y: {y_mapa:.2f} m<br><br>"
+                f"<b>Provincia:</b> {provincia}<br>"
+                f"<b>Localidad:</b> {localidad}",
+                max_width=300,
+                show=True,
+            ),
+            tooltip="Coordenadas y localidad del punto seleccionado",
         ).add_to(marcadores)
+
+
 limites_vista = limites_de_vista(estado_mapa.get("bounds"))
+
 if limites_vista is None:
     limites_vista = (-16.0, 30.0, 14.0, 50.0)
 zoom_vista = estado_mapa.get("zoom") or 6
@@ -162,9 +184,15 @@ x_punto, y_punto = float(cercano["X"]), float(cercano["Y"])
 st.write(f"Coordenadas del clic: X = {x_clic:.2f}, Y = {y_clic:.2f}")
 st.write(f"Punto de malla seleccionado: X = {x_punto:.0f}, Y = {y_punto:.0f}")
 st.caption(f"Distancia del clic al punto: {distancia:,.1f} metros.")
+
 resultados_julian = tabla_julian.loc[
     (tabla_julian["X"] == x_punto) & (tabla_julian["Y"] == y_punto)
 ]
+fila_punto = resultados_julian.iloc[0]
+
+st.write(f"Provincia: {fila_punto['Provincia']}")
+st.write(f"Localidad: {fila_punto['Municipio']}")
+
 tablas_descarga = {f"resultados_{ruta_julian.stem}.csv": resultados_julian}
 
 st.subheader("Datos termopluviométricos")
