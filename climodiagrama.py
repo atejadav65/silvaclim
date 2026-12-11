@@ -1,4 +1,4 @@
-"""Walter–Lieth para las coordenadas del punto TF seleccionado."""
+"""Climodiagrama para las coordenadas del punto TF seleccionado."""
 from pathlib import Path
 import csv
 import codecs
@@ -6,6 +6,7 @@ import hashlib
 import math
 import re
 import unicodedata
+from tramas_climodiagrama import crear_tramas
 
 import altair as alt
 import numpy as np
@@ -86,7 +87,7 @@ def detectar_codificacion(ruta):
             codecs.getincrementaldecoder(codificacion)().decode(muestra, final=False)
         except UnicodeDecodeError:
             continue
-        puntuacion = sum(nombre_normalizado(n) in {"codigo", "periodo"} for n in nombres)
+        puntuacion = sum(nombre_normalizado(n) in {"nombre", "periodo"} for n in nombres)
         candidatos.append((puntuacion, -prioridad, codificacion))
     if not candidatos or max(candidatos)[0] < 1:
         raise ValueError("No se reconoce la codificación de las columnas Código / Período.")
@@ -224,6 +225,8 @@ def crear_grafico(datos, titulo):
         area(lluvia_baja >= suelo_humedo, suelo_humedo, lluvia_baja, "#72b9e8", 0.45),
         area(curvas["P"] >= 100, np.full(len(curvas), 50), lluvia, "#1468a0", 0.85),
     ]
+    capas.extend(crear_tramas(curvas, dominio, eje_x))
+
     marcas_t = list(range(int(math.ceil(minimo / 10) * 10), int(min(50, maximo)) + 1, 10))
     marcas_p = list(range(0, int(min(50, maximo)) + 1, 10))
     if maximo > 50:
@@ -246,7 +249,18 @@ def crear_grafico(datos, titulo):
                alt.Tooltip("Condicion:N", title="Condición")]
     for campo, color in (("Temperatura_C", "#c83232"), ("P_grafica", "#1468a0")):
         capas.append(alt.Chart(puntos).mark_point(color=color, filled=True, size=50).encode(
-            x=alt.X("Numero_mes:Q", scale=alt.Scale(domain=[0.5, 12.5], nice=False), axis=None),
+                        x=alt.X(
+                "Numero_mes:Q",
+                scale=alt.Scale(domain=[0.5, 12.5], nice=False),
+                axis=alt.Axis(
+                    title=None,
+                    values=list(range(1, 13)),
+                    labelExpr=f"{MESES!r}[datum.value-1]",
+                    labelAngle=0,
+                    grid=False,
+                    domain=True,
+                ),
+            ),
             y=alt.Y(f"{campo}:Q", scale=alt.Scale(domain=dominio, nice=False), axis=None),
             tooltip=tooltip,
         ))
@@ -255,8 +269,14 @@ def crear_grafico(datos, titulo):
             color="#1468a0", strokeDash=[4, 4], opacity=0.6
         ).encode(y=alt.Y("Umbral:Q", scale=alt.Scale(domain=dominio, nice=False), axis=None)))
     return alt.layer(*capas).resolve_scale(y="independent").properties(
-        title=titulo, height=360
-    ).configure_view(stroke=None).configure_axis(labelFontSize=12, titleFontSize=13)
+        title=titulo, width=650, height=450
+    ).configure_view(stroke=None).configure_axis(
+    labelFontSize=12,
+    titleFontSize=13,
+    domain=True,
+    domainColor="black",
+    domainWidth=1.2,
+    )
 
 
 def periodos_disponibles(registros):
@@ -269,7 +289,16 @@ def periodos_disponibles(registros):
     return valores.dropna().drop_duplicates().tolist()
 
 
-def mostrar_climodiagrama(base, x_punto, y_punto, nombre_archivo=None, registros_tf=None, registros_clima=None, contenedor_periodo=None):
+def mostrar_climodiagrama(
+    base,
+    x_punto,
+    y_punto,
+    nombre_archivo=None,
+    registros_tf=None,
+    registros_clima=None,
+    contenedor_periodo=None,
+    datos_punto=None,
+):
     """Grafica el período elegido de los registros del punto seleccionado.
 
     registros_tf permite usar el orden y todos los períodos de TF. Si no se
@@ -312,23 +341,66 @@ def mostrar_climodiagrama(base, x_punto, y_punto, nombre_archivo=None, registros
             fila = elegidos.iloc[indice]
         else:
             fila = elegidos.iloc[0]
+
         mensuales = datos_mensuales(fila)
-        estacion = str(fila["Nombre"])
-        st.write(f"{estacion} · X = {float(x_punto):.0f} · Y = {float(y_punto):.0f} · EPSG:25830")
-        st.caption(f"Período: {periodo}")
-        altitud = fila.get("Altitud", float("nan"))
-        if pd.notna(altitud):
-            st.caption(f"Altitud: {float(altitud):.0f} m")
-   
-        grafico = crear_grafico(
-            mensuales,
-            f"Climodiagrama · {estacion} · {periodo}",
+        punto = datos_punto if datos_punto is not None else {}
+
+        def texto_dato(valor):
+            if pd.isna(valor) or not str(valor).strip():
+                return "No disponible"
+            return str(valor).strip()
+
+        estacion = texto_dato(punto.get("Nombre", fila["Nombre"]))
+        provincia = texto_dato(punto.get("Provincia"))
+        municipio = texto_dato(punto.get("Municipio"))
+
+        altitud = punto.get(
+            "Altitud",
+            punto.get("Altitud_MDT200", fila.get("Altitud")),
         )
 
-        st.altair_chart(grafico, use_container_width=True)
+        altitud_texto = (
+            f"{float(altitud):.0f} m"
+            if pd.notna(altitud)
+            else "No disponible"
+        )
+
+        encabezado = alt.TitleParams(
+            text="Climodiagrama",
+            subtitle=[
+                f"Cuadrícula Phytoclima {estacion}",
+                (
+                    f"Coordenadas (EPSG:25830): "
+                    f"X = {float(x_punto):.0f} m · "
+                    f"Y = {float(y_punto):.0f} m"
+                ),
+                f"Altitud: {altitud_texto}",
+                f"Provincia: {provincia}",
+                f"Municipio: {municipio}",
+                f"Periodo: {periodo}",
+            ],
+            anchor="start",
+            fontSize=18,
+            subtitleFontSize=12,
+            subtitleLineHeight=18,
+            offset=14,
+        )
+
+        grafico = crear_grafico(mensuales, encabezado)
+  
+
+#        st.altair_chart(grafico, use_container_width=True)
+
+        with st.container(
+            horizontal=True,
+            horizontal_alignment="center",
+        ):
+        
+            st.altair_chart(grafico, width="content")
 
         especificacion = grafico.properties(
-            width=900,
+            width=650,
+            height=450,
             background="white",
         ).to_json()
 
@@ -342,9 +414,12 @@ def mostrar_climodiagrama(base, x_punto, y_punto, nombre_archivo=None, registros
         )
 
         st.caption(
-            "Rojo: temperatura · Azul: precipitación · Ocre: seco (P < 2T) · "
-            "Azul claro: húmedo · Azul oscuro: precipitación superior a 100 mm. "
-            "Escala 1 °C : 2 mm hasta 100 mm; por encima, 1 unidad vertical : 20 mm."
+            "Rojo: temperatura · Azul: precipitación · "
+            "Ocre punteado: seco (P < 2T) · "
+            "Azul con rayado vertical: húmedo · "
+            "Azul oscuro: precipitación superior a 100 mm. "
+            "Escala 1 °C : 2 mm hasta 100 mm; "
+            "por encima, 1 unidad vertical : 20 mm."
         )
         #if (str(periodo).isdigit() and len(str(periodo)) == 4) or re.fullmatch(r"(\d{4})-\1", str(periodo)):
         #    st.caption("El gráfico corresponde a un año individual, no a una normal climatológica de varios años.")

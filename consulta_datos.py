@@ -53,6 +53,9 @@ def consultar_coordenada(ruta, modificacion, x, y):
     La fecha de modificación invalida la caché. Se conserva el texto original
     de identificadores, periodos y diagnosis; solo se convierten X/Y al filtrar.
     """
+    if Path(ruta).name.casefold() == 'diagnosisfvn_mm20.csv':
+        from indice_diagnosis import consultar_xy_indexado
+        return consultar_xy_indexado(ruta, x, y)
     for codificacion in ('utf-8-sig', 'cp1252'):
         encontrados = []
         columnas = []

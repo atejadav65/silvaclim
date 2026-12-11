@@ -77,8 +77,9 @@ st.markdown(
 )
 
 st.title("SILVACLIM")
-st.caption("Consulta de diagnosis fitoclimáticas CAF y FVN")
-st.caption("Selecciona un punto del mapa para consultar sus datos.")
+st.caption("Diagnosis fitoclimática de la España peninsular y balear")  
+st.caption("Selecciona un punto del mapa para consultar y descargar en medias de 20 años sus datos termopluviométricos, "
+            "factores fitoclimáticos, climodiagramas y diagnosis fitoclimáticas.")
 
 with st.sidebar:
     st.title("SILVACLIM Consulta Diagnosis fitoclimáticas")
@@ -106,10 +107,12 @@ if not CARPETA_DATOS.is_dir():
 archivos = sorted(p for p in CARPETA_DATOS.iterdir()
                   if p.is_file() and p.suffix.lower() == ".csv")
 ruta_julian = buscar_archivo(archivos, FUENTE_JULIAN)
+
 if ruta_julian is None:
     st.error(f"No se encuentra datos/{FUENTE_JULIAN}")
     st.stop()
 version_julian = ruta_julian.stat().st_mtime_ns
+
 try:
     with st.spinner("Preparando los puntos de la malla…"):
         tabla_julian, puntos = cargar_puntos_julian(str(ruta_julian), version_julian)
@@ -177,6 +180,19 @@ puntos_mostrados = dibujar_puntos_rapidos(
     marcadores, puntos, version=f"{ruta_julian}:{version_julian}", color="orange", radio=2,
     limites=limites_vista, zoom=zoom_vista, max_puntos=20000,
 )
+mapa.get_root().header.add_child(
+    folium.Element(
+        """
+        <style>
+        .leaflet-container,
+        .leaflet-grab,
+        .leaflet-container .leaflet-interactive {
+            cursor: default !important;
+        }
+        </style>
+        """
+    )
+)
 seleccion = st_folium(
     mapa, height=450, use_container_width=True, returned_objects=["last_clicked", "bounds", "zoom"],
     feature_group_to_add=marcadores, key=clave_mapa,
@@ -211,7 +227,7 @@ tablas_descarga = {f"resultados_{ruta_julian.stem}.csv": resultados_julian}
 st.subheader("Datos termopluviométricos")
 ruta_clima = buscar_archivo(archivos, FUENTE_CLIMA)
 resultados_clima = pd.DataFrame()
-selector_periodo = st.container()
+
 if ruta_clima is None:
     st.info(f"Falta datos/{FUENTE_CLIMA}. Puedes consultar las diagnosis disponibles.")
 else:
@@ -253,13 +269,90 @@ else:
     except Exception as error:
         st.error(f"No se ha podido consultar la tabla termopluviométrica: {error}")
 
+
+st.subheader("Factores fitoclimáticos")
+
+ruta_factores = (
+    CARPETA_DATOS
+    / "TF-Surfer_mm1_1951_2025_TablaBase_mm20.csv"
+)
+
+if not ruta_factores.is_file():
+    st.info(f"No se encuentra la tabla: {ruta_factores.name}")
+
+else:
+    try:
+        nombre_tf = str(fila_punto["Nombre"]).strip()
+        estado_tf = ruta_factores.stat()
+
+        clave_tf = (
+            str(ruta_factores.resolve()),
+            estado_tf.st_mtime_ns,
+            estado_tf.st_size,
+            nombre_tf,
+        )
+
+        # Cargar una sola vez los registros de este punto.
+        if st.session_state.get("factores_temporal_clave") != clave_tf:
+            barra_tf = st.progress(
+                0.0,
+                text="Comprobando el índice de factores fitoclimáticos…",
+            )
+
+            try:
+                preparar_indice_nombre(
+                    str(ruta_factores),
+                    progreso=lambda leidos, total, mensaje:
+                        barra_tf.progress(
+                            min(leidos / max(total, 1), 1.0),
+                            text=mensaje,
+                        ),
+                )
+
+                registros_tf = consultar_nombre(
+                    str(ruta_factores),
+                    estado_tf.st_mtime_ns,
+                    nombre_tf,
+                )
+
+                st.session_state["factores_temporal"] = registros_tf
+                st.session_state["factores_temporal_clave"] = clave_tf
+
+            finally:
+                barra_tf.empty()
+
+        resultados_factores = st.session_state["factores_temporal"]
+
+        if resultados_factores.empty:
+            st.info(
+                "No hay factores fitoclimáticos para "
+                f"el punto con Nombre {nombre_tf}."
+            )
+
+        else:
+            st.dataframe(
+                resultados_factores,
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            # Incluir esta tabla en la descarga conjunta.
+            tablas_descarga["factores_fitoclimaticos.csv"] = (
+                resultados_factores
+            )
+
+    except Exception as error:
+        st.error(
+            f"No se han podido consultar los factores fitoclimáticos: {error}"
+        )
+
 st.subheader("Climodiagrama")
 if resultados_clima.empty:
     st.info("El climodiagrama estará disponible cuando existan datos mensuales para este punto.")
 else:
     datos_clima = mostrar_climodiagrama(
         BASE, x_punto, y_punto, nombre_archivo=ruta_clima.name,
-        registros_clima=resultados_clima, contenedor_periodo=selector_periodo,
+        registros_clima=resultados_clima,datos_punto=fila_punto.to_dict(),
     )
     if datos_clima is not None:
         tablas_descarga["climodiagrama_mensual.csv"] = datos_clima
@@ -293,6 +386,34 @@ with ZipFile(archivo_zip, "w", compression=ZIP_DEFLATED) as zip_resultados:
         zip_resultados.writestr(
             nombre_csv, tabla_resultado.to_csv(index=False, sep=";").encode("utf-8-sig")
         )
+            # Añadir los archivos de detalle de la estación seleccionada.
+    carpeta_detalle = BASE / "datos" / "detalle"
+    if carpeta_detalle.is_dir():
+        nombres = resultados_julian["Nombre"].dropna().unique()
+
+        if len(nombres) == 1:
+            valor = nombres[0]
+
+            if isinstance(valor, (float, np.floating)) and float(valor).is_integer():
+                nombre_estacion = str(int(valor))
+            else:
+                nombre_estacion = str(valor).strip()
+
+            for archivo_detalle in carpeta_detalle.iterdir():
+                if (
+                    archivo_detalle.is_file()
+                    and archivo_detalle.stem.casefold()
+                    == nombre_estacion.casefold()
+                ):
+                    zip_resultados.write(
+                        archivo_detalle,
+                        arcname=f"detalle/{archivo_detalle.name}",
+                    )
+        else:
+            st.warning("No se puede identificar un único Nombre para añadir el detalle.")
+    else:
+        st.warning("No se encuentra la carpeta detalle.")
+
 st.download_button(
     "Descargar todos los resultados", archivo_zip.getvalue(),
     file_name=f"resultados_X{x_punto:.0f}_Y{y_punto:.0f}.zip",
